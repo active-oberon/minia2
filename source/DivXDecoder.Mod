@@ -468,7 +468,7 @@ TYPE MacroBlock *= OBJECT
 				log.Ln()
 			END;
 		END TransferIDCTCopyGeneric;
-		
+
 #IF I386 THEN
 		PROCEDURE TransferIDCTCopyMMX( source, dest:ADDRESS; stride: SIZE );
 		CODE{ SYSTEM.MMX, SYSTEM.PentiumPro }
@@ -1370,7 +1370,7 @@ TYPE ColorSpace = OBJECT
 #END
 			END;
 		END Convert;
-		
+
 #IF I386 THEN
 		(* Convert picture from YUV -> RGB 565, mmx version *)
 		PROCEDURE ConvertYUVToRGB565MMX(puc: DT.PointerToArrayOfCHAR; pucYBaseOffset: SIGNED32; strideY: SIGNED32;
@@ -1569,8 +1569,8 @@ TYPE ColorSpace = OBJECT
 				FOR xCount := 0 TO  widthY - 1 DO
 
 					y := ORD( SYSTEM.VAL( CHAR, SYSTEM.GET8( pucYBaseOffset + xCount ) ) ) - 16;
-					u := ORD( SYSTEM.VAL( CHAR, SYSTEM.GET8( pucUBaseOffset + ( xCount DIV 2 ) ) ) ) - 128;
-					v := ORD( SYSTEM.VAL( CHAR, SYSTEM.GET8( pucVBaseOffset + ( xCount DIV 2 ) ) ) ) - 128;
+					u := ORD( SYSTEM.VAL( CHAR, SYSTEM.GET8( pucVBaseOffset + ( xCount DIV 2 ) ) ) ) - 128;
+					v := ORD( SYSTEM.VAL( CHAR, SYSTEM.GET8( pucUBaseOffset + ( xCount DIV 2 ) ) ) ) - 128;
 
 					r := ( 2568H*y + 3343H*u ) DIV 2000H;
 					g := ( 2568H*y - 0C92H*v - 1A1EH*u ) DIV 2000H;
@@ -1586,8 +1586,8 @@ TYPE ColorSpace = OBJECT
 						( SYSTEM.VAL( SET, LSH( r, -3 ) ) * SYSTEM.VAL( SET, 001FH ) ) ) );
 *)
 
-					SYSTEM.PUT16( pusOut,  SIGNED16(SET(r DIV 8 ) + SET( ( g DIV 4 ) * 32 ) +
-																SET( (b DIV 8 ) * 2048 ) ));
+					SYSTEM.PUT16( pusOut,  SIGNED16(SET(b DIV 8 ) + SET( ( g DIV 4 ) * 32 ) +
+																SET( (r DIV 8 ) * 2048 ) ));
 
 					pusOut := pusOut + SIZEOF( SIGNED16 );
 				END;
@@ -1632,8 +1632,8 @@ TYPE ColorSpace = OBJECT
 				FOR xCount := 0 TO  widthY - 1 DO
 
 					y := ORD( SYSTEM.VAL( CHAR, SYSTEM.GET8( pucYBaseOffset + xCount ) ) ) - 16;
-					u := ORD( SYSTEM.VAL( CHAR, SYSTEM.GET8( pucUBaseOffset + ( xCount DIV 2 ) ) ) ) - 128;
-					v := ORD( SYSTEM.VAL( CHAR, SYSTEM.GET8( pucVBaseOffset + ( xCount DIV 2 ) ) ) ) - 128;
+					u := ORD( SYSTEM.VAL( CHAR, SYSTEM.GET8( pucVBaseOffset + ( xCount DIV 2 ) ) ) ) - 128;
+					v := ORD( SYSTEM.VAL( CHAR, SYSTEM.GET8( pucUBaseOffset + ( xCount DIV 2 ) ) ) ) - 128;
 
 					r := ( 2568H*y + 3343H*u ) DIV 2000H;
 					g := ( 2568H*y - 0C92H*v - 1A1EH*u ) DIV 2000H;
@@ -1643,11 +1643,11 @@ TYPE ColorSpace = OBJECT
 					IF g > 255 THEN g := 255; ELSIF g < 0 THEN g := 0 END;
 					IF b > 255 THEN b := 255; ELSIF b < 0 THEN b := 0 END;
 
-					SYSTEM.PUT8( pusOut, r );
+					SYSTEM.PUT8( pusOut, b );
 					INC( pusOut );
 					SYSTEM.PUT8( pusOut, g );
 					INC( pusOut );
-					SYSTEM.PUT8( pusOut, b );
+					SYSTEM.PUT8( pusOut, r );
 					INC( pusOut );
 				END;
 
@@ -2141,7 +2141,7 @@ TYPE DivXDecoder* = OBJECT(Codecs.VideoDecoder)
 					IF  AVI.ShowBits( 32, buffer.data^, buffer.index ) = DT.UserDataStartCode THEN
 						KernelLog.String("No user data in video object Layer supported")
 					END;
-    			END;
+				END;
 				IF init THEN
 					mp4State.hdr.FinishHeader();
 					NEW( opt, mp4State.hdr.width, mp4State.hdr.height);
