@@ -175,14 +175,14 @@ TYPE
 			IF left.visible.Get() THEN dl := left.bounds.GetWidth() ELSE dl := 0 END;
 			h := lineHeight.Get();
 			IF h = 0 THEN h := bounds.GetHeight() END;
-			pos := - leftOfs + dl; posy := 0;
+			pos := - leftOfs; posy := 0;
 			cur := tabs;
 			WHILE cur # NIL DO
-				w := cur.w;
-				IF pos + w > bounds.GetWidth() THEN INC(posy, h); pos := dl; (*RETURN NIL*) END;
-				pos := pos + w;
-				IF (x < pos) & (y < posy+h) THEN RETURN cur END;
-				cur := cur.next
+					w := cur.w;
+					IF pos + w > bounds.GetWidth() THEN INC(posy, h); pos := 0; END;
+					pos := pos + w;
+					IF (x < pos + dl) & (y < posy+h) & (y >= posy) THEN RETURN cur END;
+					cur := cur.next
 			END;
 			RETURN NIL
 		END FindTabFromPos;
@@ -356,6 +356,7 @@ TYPE
 		PROCEDURE CalcSize;
 		VAR cur : Tab; font : WMGraphics.Font; dx, dy, lh : SIZE; width, w, pos: SIZE;
 		BEGIN
+			border := borderWidth.Get();
 			font := GetFont();
 			totalWidth := 0; width := 0; lines := 1; lh := lineHeight.Get();
 			cur := tabs;
