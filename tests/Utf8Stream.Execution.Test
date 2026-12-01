@@ -979,20 +979,3 @@ positive: UTF8 write + Raw read
 		r.RawUInt8(x); ASSERT(x = 0x98);
 		r.RawUInt8(x); ASSERT(x = 0x80);
 	END Test.
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	

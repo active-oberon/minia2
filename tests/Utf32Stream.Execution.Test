@@ -1632,13 +1632,3 @@ positive: UTF32 read recovery after invalid, BE
 		ASSERT(r.RawChar32(u32));  (* manually skip the invalid code point *)
 		ASSERT(r.UTF32Char(u)); ASSERT(u = 0x0042);  (* recover *)
 	END Test.
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	

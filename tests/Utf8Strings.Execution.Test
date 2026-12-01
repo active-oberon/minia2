@@ -715,22 +715,6 @@ positive: UTF8 write + Raw read
 		ASSERT(str[2] = 098X);
 		ASSERT(str[3] = 80X);
 	END Test.
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
 
 # -------------------------
 # Index and offset are two ways of addressing the same string, and a tool that holds a text

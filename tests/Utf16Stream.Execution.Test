@@ -1737,16 +1737,3 @@ positive: UTF16 read recovery after invalid, BE
 		ASSERT(r.RawChar16(u16));  (* manually skip the invalid surrogate *)
 		ASSERT(r.UTF16Char(u)); ASSERT(u = 0x0042);  (* recover *)
 	END Test.
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-		
-		
