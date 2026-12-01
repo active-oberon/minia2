@@ -286,7 +286,7 @@ TYPE
 									FOR x:=0 TO hdr.width-1 DO
 										c := GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
 										color.a := GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
-										c := CHR(ORD(c) * ORD(color.a) DIV 256);
+										c := CHR(ORD32(c) * ORD(color.a) DIV 256);
 										SYSTEM.PUT8(p, c); INC(p);
 										SYSTEM.PUT8(p, c); INC(p);
 										SYSTEM.PUT8(p, c); INC(p);
@@ -304,9 +304,9 @@ TYPE
 									IF ORD(color.a) = 255 THEN
 										SYSTEM.PUT32(p,SYSTEM.VAL(SIGNED32,color)); INC(p,4);
 									ELSE
-										SYSTEM.PUT8(p, CHR(ORD(color.b)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD(color.g)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD(color.r)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.b)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.g)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.r)*ORD(color.a) DIV 256)); INC(p);
 										SYSTEM.PUT8(p, color.a); INC(p)
 									END;
 								END;
@@ -319,9 +319,9 @@ TYPE
 									IF ORD(color.a) = 255 THEN
 										SYSTEM.PUT32(p,SYSTEM.VAL(SIGNED32,color)); INC(p,4);
 									ELSE
-										SYSTEM.PUT8(p, CHR(ORD(color.b)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD(color.g)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD(color.r)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.b)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.g)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.r)*ORD(color.a) DIV 256)); INC(p);
 										SYSTEM.PUT8(p, color.a); INC(p)
 									END;
 								END;
@@ -334,9 +334,9 @@ TYPE
 									IF ORD(color.a) = 255 THEN
 										SYSTEM.PUT32(p,SYSTEM.VAL(SIGNED32,color)); INC(p,4);
 									ELSE
-										SYSTEM.PUT8(p, CHR(ORD(color.b)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD(color.g)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD(color.r)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.b)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.g)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.r)*ORD(color.a) DIV 256)); INC(p);
 										SYSTEM.PUT8(p, color.a); INC(p)
 									END;
 								END;
@@ -349,9 +349,9 @@ TYPE
 									IF ORD(color.a) = 255 THEN
 										SYSTEM.PUT32(p,SYSTEM.VAL(SIGNED32,color)); INC(p,4);
 									ELSE
-										SYSTEM.PUT8(p, CHR(ORD(color.b)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD(color.g)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD(color.r)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.b)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.g)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.r)*ORD(color.a) DIV 256)); INC(p);
 										SYSTEM.PUT8(p, color.a); INC(p)
 									END;
 								END;
@@ -364,9 +364,9 @@ TYPE
 									IF ORD(color.a) = 255 THEN
 										SYSTEM.PUT32(p,SYSTEM.VAL(SIGNED32,color)); INC(p,4);
 									ELSE
-										SYSTEM.PUT8(p, CHR(ORD(color.b)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD(color.g)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD(color.r)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.b)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.g)*ORD(color.a) DIV 256)); INC(p);
+										SYSTEM.PUT8(p, CHR(ORD32(color.r)*ORD(color.a) DIV 256)); INC(p);
 										SYSTEM.PUT8(p, color.a); INC(p)
 									END;
 								END;
@@ -377,9 +377,9 @@ TYPE
 									color.g:=GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
 									color.b:=GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
 									color.a:=GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
-									SYSTEM.PUT8(p, CHR(ORD(color.b)*ORD(color.a) DIV 256)); INC(p);
-									SYSTEM.PUT8(p, CHR(ORD(color.g)*ORD(color.a) DIV 256)); INC(p);
-									SYSTEM.PUT8(p, CHR(ORD(color.r)*ORD(color.a) DIV 256)); INC(p);
+									SYSTEM.PUT8(p, CHR(ORD32(color.b)*ORD(color.a) DIV 256)); INC(p);
+									SYSTEM.PUT8(p, CHR(ORD32(color.g)*ORD(color.a) DIV 256)); INC(p);
+									SYSTEM.PUT8(p, CHR(ORD32(color.r)*ORD(color.a) DIV 256)); INC(p);
 									SYSTEM.PUT8(p, color.a); INC(p)
 								END
 							END;
@@ -405,7 +405,7 @@ TYPE
 		BEGIN
 			KernelLog.String("PNG Decoder : ");
 			KernelLog.String(x); KernelLog.Ln;
-(*			errors := TRUE *)
+			errors := TRUE
 		END Error;
 
 		PROCEDURE SkipChunk(x : ChunkHeader);
@@ -419,7 +419,7 @@ TYPE
 		BEGIN
 			ccrc := crc.GetCRC();
 			t := in.Net32();
-			IF ccrc # t THEN Error("crc-error"); HALT(1234) END
+			IF ccrc # t THEN Error("crc-error"); END
 		END CheckCRC;
 
 		PROCEDURE ProcessChunk(x:ChunkHeader);
@@ -441,8 +441,9 @@ TYPE
 
 				Init;
 			ELSIF x.name = "PLTE" THEN
+				IF palette = NIL THEN NEW(palette) END;
 				FOR i := 0 TO (x.length DIV 3) - 1 DO
-					Raster.SetRGB(palette.col[i], ORD(GetByte()), ORD(GetByte()), ORD(GetByte()))
+					IF i < 256 THEN Raster.SetRGB(palette.col[i], ORD32(GetByte()), ORD32(GetByte()), ORD32(GetByte())) END;
 				END
 			ELSIF x.name = "IDAT" THEN
 				NEW(idatReader, x.length, in, idatr);
@@ -456,12 +457,14 @@ TYPE
 			ELSIF x.name = "cHRM" THEN SkipChunk(x)
 			ELSIF x.name = "tRNS" THEN
 				IF Trace THEN KernelLog.String("Alpha-Palette!!") END;
-				NEW(palette);
+				IF palette # NIL THEN
 				FOR i := 0 TO (x.length)-1 DO
 					palette.col[i][3] := GetByte();
-					palette.col[i][0] := CHR(ORD(palette.col[i][0]) * ORD(palette.col[i][3]) DIV 256);
-					palette.col[i][1] := CHR(ORD(palette.col[i][1]) * ORD(palette.col[i][3]) DIV 256);
-					palette.col[i][2] := CHR(ORD(palette.col[i][2]) * ORD(palette.col[i][3]) DIV 256);
+						palette.col[i][0] := CHR(ORD32(palette.col[i][0]) * ORD(palette.col[i][3]) DIV 256);
+						palette.col[i][1] := CHR(ORD32(palette.col[i][1]) * ORD(palette.col[i][3]) DIV 256);
+						palette.col[i][2] := CHR(ORD32(palette.col[i][2]) * ORD(palette.col[i][3]) DIV 256);
+				END;
+				ELSE SkipChunk(x)
 				END;
 			ELSIF x.name = "bKGD" THEN SkipChunk(x)
 			ELSIF x.name = "hIST" THEN SkipChunk(x)
@@ -486,8 +489,8 @@ TYPE
 		PROCEDURE GetLongint():SIGNED32;
 		VAR result:SIGNED32;
 		BEGIN
-			result := ASH(ORD(GetByte()), 24);
-			INC(result, ASH(ORD(GetByte()), 16));
+			result := ASH(ORD32(GetByte()), 24);
+			INC(result, ASH(ORD32(GetByte()), 16));
 			INC(result, ASH(ORD(GetByte()), 8));
 			INC(result, ORD(GetByte()));
 			RETURN result
@@ -502,7 +505,7 @@ TYPE
 			IF in = NIL THEN Error("Input Stream is NIL"); RETURN END;
 			NEW(crc);
 			SELF.in := in;
-			errors := FALSE;
+			errors := FALSE; first := TRUE;
 			isPNG := TRUE;
 			FOR i := 0 TO 7 DO
 				IF GetByte() # MagicID[i] THEN isPNG := FALSE END

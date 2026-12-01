@@ -249,7 +249,7 @@ MODULE CLUTs; (** portable *)	(* eos  **)
 	BEGIN
 		FOR n := 0 TO size-1 DO
 			r.Char(red); 	r.Char(green); 	r.Char(blue);
-			Set(clut, n, ASH(ASH(ORD(red), 8) + ORD(green), 8) + ORD(blue));
+			Set(clut, n, ASH(ASH(ORD32(red), 8) + ORD(green), 8) + ORD(blue));
 		END
 	END Read;
 

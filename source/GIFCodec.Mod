@@ -626,7 +626,7 @@ END LoadData;
 
 PROCEDURE GetColor(CONST pixel : Raster.Pixel) : SIGNED32;
 BEGIN
-	RETURN SIGNED32(ORD(pixel[Raster.a])) + 100H * SIGNED32(ORD(pixel[Raster.b])) + 10000H * SIGNED32(ORD(pixel[Raster.g])) + 1000000H * SIGNED32(ORD(pixel[Raster.r]));
+	RETURN ORD32(pixel[Raster.a]) + 100H * ORD32(pixel[Raster.b]) + 10000H * ORD32(pixel[Raster.g]) + 1000000H * ORD32(pixel[Raster.r]);
 END GetColor;
 
 PROCEDURE InitDefaultPalette;
