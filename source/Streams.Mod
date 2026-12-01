@@ -12,7 +12,7 @@ CONST
 
 	StringFull* = 4202;
 	FormatError* = 4203;   (** error returned when ReadInt/Utf* fails *)
-	Incomplete* = 4204;
+	(*Incomplete* = 4204;*)
 
 	DefaultWriterSize* = 4096;
 	DefaultReaderSize* = 4096;
@@ -572,7 +572,7 @@ TYPE
 				RETURN res = Ok;
 			END;
 
-			IF res = Ok THEN res := FormatError END;
+			(*IF res = Ok THEN res := FormatError END;*)
 			RETURN FALSE;
 		END UTF8Char;
 
@@ -603,7 +603,7 @@ TYPE
 				RETURN res = Ok;
 			END;
 
-			IF res = Ok THEN res := FormatError END;
+			(*IF res = Ok THEN res := FormatError END;*)
 			RETURN FALSE;
 		END UTF16Char;
 
@@ -625,7 +625,7 @@ TYPE
 				RETURN res = Ok;
 			END;
 
-			IF res = Ok THEN res := FormatError END;
+			(*IF res = Ok THEN res := FormatError END;*)
 			RETURN FALSE;
 		END UTF32Char;
 
@@ -1443,7 +1443,7 @@ TYPE
 		PROCEDURE UTF8Char*( VAR ucs: Char32 ): BOOLEAN;
 		VAR utf: ARRAY 4 OF CHAR; b0, b1, b2, b3: UNSIGNED32; temp: UNSIGNED32;
 		BEGIN
-			IF ~PeekBytes( 1, utf ) THEN IF res = Ok THEN res := Incomplete END; RETURN FALSE END;
+			IF ~PeekBytes( 1, utf ) THEN (*IF res = Ok THEN res := Incomplete END;*) RETURN FALSE END;
 			b0 := ORD( utf[0] );
 			IF b0 < 0x80 THEN
 				SkipBytes( 1 );
@@ -1456,7 +1456,7 @@ TYPE
 					below and a short read reported Incomplete on a stream that is perfectly fine. *)
 				RETURN FALSE
 			ELSIF ( b0 < 0xE0 ) THEN
-				IF ~PeekBytes( 2, utf ) THEN IF res = Ok THEN res := Incomplete END; RETURN FALSE END;
+				IF ~PeekBytes( 2, utf ) THEN (*IF res = Ok THEN res := Incomplete END;*) RETURN FALSE END;
 				b1 := ORD32( utf[1] );
 				IF SET32( b1 ) * SET32( 0xC0 ) # SET32 ( 0x80 ) THEN RETURN FALSE END;
 				temp := LSH( b0 MOD 0x20, 6 ) + ( b1 MOD 0x40 );
@@ -1466,7 +1466,7 @@ TYPE
 					RETURN TRUE;
 				END;
 			ELSIF ( b0 < 0xF0 ) THEN
-				IF ~PeekBytes( 3, utf ) THEN IF res = Ok THEN res := Incomplete END; RETURN FALSE END;
+				IF ~PeekBytes( 3, utf ) THEN (*IF res = Ok THEN res := Incomplete END;*) RETURN FALSE END;
 				b1 := ORD32( utf[1] ); b2 := ORD32( utf[2] );
 				IF ( SET32( b1 ) * SET32( 0xC0 ) # SET32 ( 0x80 )) OR
 						( SET32( b2 ) * SET32( 0xC0 ) # SET32 ( 0x80 )) THEN RETURN FALSE END;
@@ -1479,7 +1479,7 @@ TYPE
 					RETURN TRUE;
 				END;
 			ELSIF ( b0 <= 0xF4 ) THEN
-				IF ~PeekBytes( 4, utf ) THEN IF res = Ok THEN res := Incomplete END; RETURN FALSE END;
+				IF ~PeekBytes( 4, utf ) THEN (*IF res = Ok THEN res := Incomplete END;*) RETURN FALSE END;
 				b1 := ORD32( utf[1] ); b2 := ORD32( utf[2] ); b3 := ORD32( utf[3] );
 				IF ( SET32( b1 ) * SET32( 0xC0 ) # SET32 ( 0x80 )) OR
 						( SET32( b2 ) * SET32( 0xC0 ) # SET32 ( 0x80 )) OR
@@ -1510,7 +1510,7 @@ TYPE
 		CONST SURROGATEOFFSET = LSH( 0x00D800, 10 ) + 0x00DC00 - 0x010000;
 		VAR utf: RECORD u0, u1: UNSIGNED16 END;
 		BEGIN
-			IF ~PeekBytes( 2, SYSTEM.VAL( Bytes2, utf.u0 )) THEN IF res = Ok THEN res := Incomplete END; RETURN FALSE END;
+			IF ~PeekBytes( 2, SYSTEM.VAL( Bytes2, utf.u0 )) THEN (*IF res = Ok THEN res := Incomplete END;*) RETURN FALSE END;
 			IF ( byteOrder = ByteOrder.BigEndian ) THEN
 				utf.u0 := ROL( utf.u0, 8 );
 			END;
@@ -1551,7 +1551,7 @@ TYPE
 		PROCEDURE UTF32Char*( VAR ucs: Char32 ): BOOLEAN;
 		VAR unicode: RECORD u0, u1: UNSIGNED16; ucs {OFFSET=0}: UNSIGNED32 END;
 		BEGIN
-			IF ~PeekBytes(4, SYSTEM.VAL(Bytes4, unicode)) THEN IF res = Ok THEN res := Incomplete END; RETURN FALSE END;
+			IF ~PeekBytes(4, SYSTEM.VAL(Bytes4, unicode)) THEN (*IF res = Ok THEN res := Incomplete END;*) RETURN FALSE END;
 			IF byteOrder = ByteOrder.BigEndian THEN
 				unicode.u0 := ROL( unicode.u0, 8 );
 				unicode.u1 := ROL( unicode.u1, 8 );
