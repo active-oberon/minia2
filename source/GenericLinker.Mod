@@ -1,5 +1,4 @@
-
- MODULE GenericLinker;	(* AUTHOR "negelef"; PURPOSE "Generic Object File Linker"; *)
+MODULE GenericLinker;	(* AUTHOR "negelef"; PURPOSE "Generic Object File Linker"; *)
 
 IMPORT ObjectFile, Streams, Diagnostics, Strings, SYSTEM;
 
@@ -407,7 +406,7 @@ VAR
 		VAR reference: Block; target, address: Address; i: SIZE;
 
 			PROCEDURE PatchPattern (CONST pattern: ObjectFile.FixupPattern);
-			BEGIN arrangement.Patch (target, address, pattern.offset, pattern.bits, block.unit); address := ASH (address, -pattern.bits);
+			BEGIN arrangement.Patch (target, address, pattern.offset, pattern.bits, block.unit); address := ASH (SIZE(address), -pattern.bits);
 			END PatchPattern;
 
 			PROCEDURE CheckBits(pattern: ObjectFile.Pattern; offset: ObjectFile.Unit);
@@ -417,18 +416,13 @@ VAR
 				FOR i := 0 TO pattern.patterns-1 DO
 					INC(nobits,pattern.pattern[i].bits);
 				END;
-				(* on a signed number, because a relative displacement is negative when it points
-					backwards and ADDRESS is unsigned: the shift of an unsigned value fills with zeros,
-					and every backward reference would then read as far out of range. SIZE and not
-					SIGNED64: it is the signed type of the address width, so this reinterprets the
-					same bytes on a 32 bit target as it does on a 64 bit one. *)
-				remainder := ObjectFile.Bits(ASH(SYSTEM.VAL(SIZE, address),-nobits));
+				remainder := ObjectFile.Bits(ASH(SIZE(address),-nobits));
 
 				IF  (nobits <32) & ((remainder > 0) OR (remainder < -1)) THEN
 					IF pattern.mode = ObjectFile.Relative THEN (* negative values allowed *)
-						maxval := ASH(1,nobits-1)-1; minval := -maxval-1
+						maxval := ASH(ObjectFile.Unit(1),nobits-1)-1; minval := -maxval-1
 					ELSE
-						minval := 0; maxval := ASH(1,nobits);
+						minval := 0; maxval := ASH(ObjectFile.Unit(1),nobits);
 					END;
 					ObjectFile.SegmentedNameToString(block.identifier.name,name);
 					Strings.Append(name,":");
@@ -446,10 +440,7 @@ VAR
 				IF pattern.mode = ObjectFile.Relative THEN
 					DEC(address,target)
 				END;
-				(* likewise signed, and likewise SIZE rather than SIGNED64: the scale of a fixup that
-					counts instructions rather than bytes is a shift to the right, and it has to keep
-					the sign of a backward displacement *)
-				address := SYSTEM.VAL(Address, ASH (SYSTEM.VAL(SIZE, address), pattern.scale));
+				address := ASH (SIZE(address), pattern.scale);
 				CheckBits(pattern, patch.offset);
 				FOR j := 0 TO pattern.patterns-1 DO PatchPattern(pattern.pattern[j]) END;
 			END ApplyPatch;
