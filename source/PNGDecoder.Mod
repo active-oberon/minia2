@@ -5,16 +5,12 @@
 MODULE PNGDecoder; (** AUTHOR "TF"; PURPOSE "PNG decoder"; *)
 
 IMPORT
-	 SYSTEM, KernelLog, CRC, Raster, Streams, Inflate, WMGraphics, Codecs, Kernel;
-
-CONST
-	BufSize = 4096 * 8; Trace = FALSE;
+	SYSTEM, KernelLog, CRC, Raster, Streams, Inflate, WMGraphics, Codecs;
 
 VAR
 	StartingRow, StartingCol, RowIncrement, ColIncrement: ARRAY 7 OF SIGNED32;
 
 TYPE
-	(* lenght = Chunksize -ChunkHeader -ChunkChecksum*)
 	ChunkHeader = RECORD length : SIGNED32; name : ARRAY 5 (* ....+0H*) OF CHAR END;
 
 	PNGHead = RECORD
@@ -27,64 +23,24 @@ TYPE
 		interlaceMethod: SIGNED32; (* Byte *)
 	END;
 
-	IDATReader* = OBJECT
-	VAR (* General vars: *)
-		inR: Streams.Reader;
-		remain: SIGNED32;
-		eof : BOOLEAN;
-		PROCEDURE &Init*(firstChunk : SIGNED32; inR : Streams.Reader; VAR outR: Streams.Reader);
-		BEGIN
-			SELF.inR := inR;
-			Streams.OpenReader(outR, Receiver);
-			eof := FALSE;
-			remain := firstChunk;
-		END Init;
-
-		PROCEDURE Receiver(VAR buf: ARRAY OF CHAR; ofs, size, min: SIZE; VAR len: SIZE; VAR res: INTEGER);
-		VAR i: SIZE; crc, tag: SIGNED32; ch: CHAR;
-		BEGIN
-			IF ~eof THEN
-				ASSERT((size > 0) & (min <= size) & (min >= 0));
-				len := 0; i := ofs; res := Streams.Ok;
-				WHILE (res = Streams.Ok) & (len < size) & ~eof DO
-					(* Read the chunk size *)
-					IF remain = 0 THEN
-						crc := inR.Net32();
-					(*	KernelLog.String("crc= "); KernelLog.Hex(crc, 0); KernelLog.Ln;  *)
-						remain := inR.Net32();
-				(*		KernelLog.String("remain= "); KernelLog.Int(remain, 0); KernelLog.Ln;  *)
-						tag := inR.Net32();
-(*						KernelLog.String("tag= "); KernelLog.Hex(tag, 0); KernelLog.Ln; *)
-						IF tag # 049444154H THEN eof := TRUE END;
-					END;
-					(* Fill data into out buffer *)
-					WHILE (res = Streams.Ok) & (len < size) & (remain > 0) DO
-						inR.Char(ch);
-						res := inR.res;
-						buf[i] := ch;
-						INC(len); INC(i); DEC(remain);
-					END;
-				END;
-			ELSE
-				res := Streams.EOF
-			END
-		END Receiver;
-	END IDATReader;
-
-
 	PNGDecoder = OBJECT(Codecs.ImageDecoder)
 	VAR
 		in : Streams.Reader;
 		errors : BOOLEAN;
-		first, last, isIDAT : BOOLEAN;
+		first, last, decoded : BOOLEAN;
 		hdr : PNGHead;
 		crc : CRC.CRC32Stream;
+		pending : ChunkHeader; hasPending : BOOLEAN; (* header read beyond the IDAT run *)
+		pendingBuf : Streams.Buffer; (* assembled zlib stream of the IDAT run *)
 
 		pic : Raster.Image;
 		format8 : Raster.Format;
 		palette : Raster.Palette;
 
 		bpp: SIGNED32; (* bytes per complete pixel rounded up to bytes*)
+		pixelBytes: SIGNED32; (* target bytes per pixel: 1 = index, 3 = BGR888, 4 = BGRA8888 *)
+		trnsKey : BOOLEAN; keyGray, keyR, keyG, keyB : SIGNED32; (* tRNS key color, color types 0/2 *)
+		gotPLTE : BOOLEAN;
 
 		decoder : Inflate.Reader;
 
@@ -97,298 +53,224 @@ TYPE
 				|3: RETURN (hdr.bitDepth * width + 7) DIV 8
 				|4: RETURN (hdr.bitDepth DIV 4) * width
 				|6: RETURN (hdr.bitDepth DIV 2) * width
+			ELSE RETURN 0 (* unreachable: ValidHeader rejects other colour types first *)
 			END
 		END GetLineSize;
+
+		PROCEDURE ValidHeader() : BOOLEAN;
+			VAR ok : BOOLEAN;
+		BEGIN
+			ok := (hdr.width > 0) & (hdr.height > 0) & (hdr.compressMethod = 0)
+				& (hdr.filterMethod = 0) & (hdr.interlaceMethod <= 1);
+			IF ok THEN
+				CASE hdr.colorType OF
+					| 0 : ok := (hdr.bitDepth = 1) OR (hdr.bitDepth = 2) OR (hdr.bitDepth = 4) OR (hdr.bitDepth = 8) OR (hdr.bitDepth = 16)
+					| 3 : ok := (hdr.bitDepth = 1) OR (hdr.bitDepth = 2) OR (hdr.bitDepth = 4) OR (hdr.bitDepth = 8)
+					| 2, 4, 6 : ok := (hdr.bitDepth = 8) OR (hdr.bitDepth = 16)
+				ELSE ok := FALSE
+				END
+			END;
+			RETURN ok
+		END ValidHeader;
+
+		PROCEDURE ApplyKeyColor();
+		BEGIN
+			IF ~decoded & (pic # NIL) & ((hdr.colorType = 0) OR (hdr.colorType = 2)) THEN
+				Raster.Create(pic, hdr.width, hdr.height, Raster.BGRA8888);
+				pixelBytes := 4;
+				trnsKey := TRUE
+			END
+		END ApplyKeyColor;
 
 		PROCEDURE Init;
 		BEGIN
 			NEW(pic);
 			CASE hdr.colorType OF
-				 0: (* grayscale possibly 1, 2, 4, 8, 16 bit *)
+				0: (* grayscale possibly 1, 2, 4, 8, 16 bit *)
 					(* neither 16 bit nor grayscale support in Raster *)
 					Raster.Create(pic, hdr.width, hdr.height, Raster.BGR888);
-					bpp := (hdr.bitDepth + 7) DIV 8
+					bpp := (hdr.bitDepth + 7) DIV 8;
+					pixelBytes := 3
 				|2: (* RGB, 8 or 16 bit*)
 					(* no 16 bit support in Raster *)
 					Raster.Create(pic, hdr.width, hdr.height, Raster.BGR888);
-					bpp := (3 * hdr.bitDepth + 7) DIV 8
+					bpp := (3 * hdr.bitDepth + 7) DIV 8;
+					pixelBytes := 3
 				|3: (* color mapped 1, 2, 4, 8 bit *)
 					NEW(palette);
 					Raster.InitPalette(palette, 256, 5);
 					Raster.InitPaletteFormat(format8, palette);
 					Raster.Create(pic, hdr.width, hdr.height, format8);
-					bpp := 1
+					bpp := 1;
+					pixelBytes := 1
 				|4: (* greyscale + alpha 8 or 16 bit *)
 					(* neither 16 bit nor grayscale support in Raster *)
 					Raster.Create(pic, hdr.width, hdr.height, Raster.BGRA8888);
-					bpp := (hdr.bitDepth * 2) DIV 8
+					bpp := (hdr.bitDepth * 2) DIV 8;
+					pixelBytes := 4
 				|6: (* RGB + alpha 8 or 16 bit *)
 					(* no 16 bit support in Raster *)
 					Raster.Create(pic, hdr.width, hdr.height, Raster.BGRA8888);
-					bpp := (4 * hdr.bitDepth) DIV 8
+					bpp := (4 * hdr.bitDepth) DIV 8;
+					pixelBytes := 4
 			ELSE Error("Unknown Color Type")
 			END;
 		END Init;
 
 		PROCEDURE Decode;
-		VAR x, y, cp : SIGNED32;
-			filter, ls : SIGNED32;
-			p : ADDRESS;
-			c, dummy : CHAR;
+		VAR pass, firstPass, lastPass, sRow, sCol, rInc, cInc : SIGNED32;
+			passRows, passCols, x, y, row, col, i, cp, filter, ls : SIGNED32;
+			bd, ct, kG, kR, kGn, kB, z, v : SIGNED32; key : BOOLEAN;
+			len : SIZE; q : ADDRESS;
 			prior, current, temp : POINTER TO ARRAY OF CHAR;
-			currentByte : CHAR;
-			bitPos : SIGNED32;
-			lastRowStart : ADDRESS;
-			len: SIZE; time,t1,t2 : SIGNED32;
-			color: RECORD b,g,r,a: CHAR END;
+			currentByte : CHAR; bitPos : SIGNED32;
+			c, r, g, b, a, dummy : CHAR;
+			pixelBytes : SIGNED32;
+
+			PROCEDURE GetNextByte() : CHAR;
+			BEGIN
+				currentByte := current[cp]; INC(cp);
+				RETURN currentByte
+			END GetNextByte;
 
 			PROCEDURE GetNextBit() : SIGNED32;
 			BEGIN
-				IF bitPos MOD 8 = 0 THEN currentByte := GetNextFilterByte(); bitPos := 0  END;
+				IF bitPos MOD 8 = 0 THEN currentByte := GetNextByte(); bitPos := 0 END;
 				INC(bitPos);
 				RETURN ORD(LSH(currentByte, bitPos-8 )) MOD 2
 			END GetNextBit;
 
 			PROCEDURE GetNext2Bits() : SIGNED32;
 			BEGIN
-				IF bitPos MOD 8 = 0 THEN currentByte := GetNextFilterByte(); bitPos := 0 END;
+				IF bitPos MOD 8 = 0 THEN currentByte := GetNextByte(); bitPos := 0 END;
 				INC(bitPos, 2);
 				RETURN ORD(LSH(currentByte, bitPos-8)) MOD 4
 			END GetNext2Bits;
 
 			PROCEDURE GetNext4Bits() : SIGNED32;
 			BEGIN
-				IF bitPos MOD 8 = 0 THEN currentByte := GetNextFilterByte(); bitPos := 0 END;
+				IF bitPos MOD 8 = 0 THEN currentByte := GetNextByte(); bitPos := 0 END;
 				INC(bitPos, 4);
 				RETURN ORD(LSH(currentByte, bitPos-8)) MOD 16
 			END GetNext4Bits;
 
-
-			PROCEDURE GetNextFilterByte() : CHAR;
-			VAR result:CHAR;
-					t1, t2:SIGNED32; f: SIGNED32;
-
+			PROCEDURE Unfilter;
+			VAR i : SIGNED32;
 			BEGIN
 				CASE filter OF
-					| 0 : result := current[cp]
-					|1 : result := CHR(ORD(current[cp])+ORD(current[cp-bpp]));
-					|2 : result := CHR(ORD(current[cp])+ORD(prior[cp]))
-					|3 : t1 := ORD(current[cp-bpp]); t2 := ORD(prior[cp]); result:=CHR(ORD(current[cp])+(t1+t2) DIV 2)
-					|4 : result := CHR(ORD(current[cp])+
-						ORD(PaethPredictor(ORD(current[cp-bpp]), ORD(prior[cp]), ORD(prior[cp-bpp]))))
+					| 0 :
+					| 1 : FOR i := bpp TO bpp + ls - 1 DO current[i] := CHR(ORD(current[i]) + ORD(current[i-bpp])) END
+					| 2 : FOR i := bpp TO bpp + ls - 1 DO current[i] := CHR(ORD(current[i]) + ORD(prior[i])) END
+					| 3 : FOR i := bpp TO bpp + ls - 1 DO current[i] := CHR(ORD(current[i]) + (ORD(current[i-bpp]) + ORD(prior[i])) DIV 2) END
+					| 4 : FOR i := bpp TO bpp + ls - 1 DO current[i] := CHR(ORD(current[i]) + ORD(PaethPredictor(ORD(current[i-bpp]), ORD(prior[i]), ORD(prior[i-bpp])))) END
 				ELSE
-					KernelLog.String("filter= "); KernelLog.Int(filter, 0);
 					Error("illegal filter type")
-				END; current[cp] := result;
-				INC(cp);
-				RETURN result
-			END GetNextFilterByte;
+				END;
+			END Unfilter;
+
+			PROCEDURE ExpandPixel(t : ADDRESS);
+			BEGIN
+				IF ct = 0 THEN (* grayscale *)
+					CASE bd OF
+						| 1 : v := GetNextBit()
+						| 2 : v := GetNext2Bits()
+						| 4 : v := GetNext4Bits()
+						| 8 : v := ORD(GetNextByte())
+						| 16 : v := ORD(GetNextByte()); dummy := GetNextByte()  (* high byte *)
+					END;
+					IF key & (v = kG) THEN SYSTEM.PUT32(t, 0)
+					ELSE
+						CASE bd OF
+							| 1 : v := v * 255
+							| 2 : v := v * 85
+							| 4 : v := v * 17
+							| 8, 16 :
+						END;
+						c := CHR(v);
+						SYSTEM.PUT8(t, c); SYSTEM.PUT8(t + 1, c); SYSTEM.PUT8(t + 2, c);
+						IF key THEN SYSTEM.PUT8(t + 3, 255) END
+					END;
+				ELSIF ct = 2 THEN (* rgb *)
+					r := GetNextByte(); IF bd = 16 THEN dummy := GetNextByte() END;
+					g := GetNextByte(); IF bd = 16 THEN dummy := GetNextByte() END;
+					b := GetNextByte(); IF bd = 16 THEN dummy := GetNextByte() END;
+					IF key & (ORD(r) = kR) & (ORD(g) = kGn) & (ORD(b) = kB) THEN SYSTEM.PUT32(t, 0)
+					ELSE
+						SYSTEM.PUT8(t, b); SYSTEM.PUT8(t + 1, g); SYSTEM.PUT8(t + 2, r);
+						IF key THEN SYSTEM.PUT8(t + 3, 255) END
+					END
+				ELSIF ct = 3 THEN (* palette index *)
+					CASE bd OF
+						| 1 : v := GetNextBit()
+						| 2 : v := GetNext2Bits()
+						| 4 : v := GetNext4Bits()
+						| 8 : v := ORD(GetNextByte())
+					END;
+					SYSTEM.PUT8(t, CHR(v))
+				ELSIF ct = 4 THEN (* gray + alpha *)
+					c := GetNextByte(); IF bd = 16 THEN dummy := GetNextByte() END;
+					a := GetNextByte(); IF bd = 16 THEN dummy := GetNextByte() END;
+					c := CHR((ORD32(c) * ORD32(a) + 127) DIV 255);
+					SYSTEM.PUT8(t, c); SYSTEM.PUT8(t + 1, c); SYSTEM.PUT8(t + 2, c); SYSTEM.PUT8(t + 3, a)
+				ELSE (* rgb + alpha *)
+					r := GetNextByte(); IF bd = 16 THEN dummy := GetNextByte() END;
+					g := GetNextByte(); IF bd = 16 THEN dummy := GetNextByte() END;
+					b := GetNextByte(); IF bd = 16 THEN dummy := GetNextByte() END;
+					a := GetNextByte(); IF bd = 16 THEN dummy := GetNextByte() END;
+					IF ORD(a) = 255 THEN
+						SYSTEM.PUT8(t, b); SYSTEM.PUT8(t + 1, g); SYSTEM.PUT8(t + 2, r); SYSTEM.PUT8(t + 3, a)
+					ELSE
+						SYSTEM.PUT8(t, CHR((ORD32(b) * ORD32(a) + 127) DIV 255));
+						SYSTEM.PUT8(t + 1, CHR((ORD32(g) * ORD32(a) + 127) DIV 255));
+						SYSTEM.PUT8(t + 2, CHR((ORD32(r) * ORD32(a) + 127) DIV 255));
+						SYSTEM.PUT8(t + 3, a)
+					END
+				END
+			END ExpandPixel;
 
 		BEGIN
-			time := Kernel.GetTicks();
-			bitPos := 0;
-			p := pic.adr;
-			IF Trace THEN KernelLog.String("bpp:"); KernelLog.Int(bpp, 8); KernelLog.Ln; END;
-			ls := GetLineSize(hdr.width); NEW(prior, ls + bpp); NEW(current, ls + bpp);
-
-
-			IF hdr.interlaceMethod = 0 THEN
-				FOR y := 0 TO hdr.height - 1 DO
-					lastRowStart := p;
-					filter := ORD(decoder.Get());
-					cp := bpp;
-					decoder.Bytes(current^, cp, ls, len);
-					cp := bpp;
-					CASE hdr.colorType OF
-						|0: (* color type 0 grayscale*)
-							 FOR x := 0 TO hdr.width -1 DO
-								CASE hdr.bitDepth OF
-									|1 : c := CHR(GetNextBit() * 255)
-									|2 : c := CHR(GetNext2Bits() * 85)
-									|4 : c := CHR(GetNext4Bits() * 16)
-									|8 : c := GetNextFilterByte()
-									|16 : c := GetNextFilterByte(); dummy := GetNextFilterByte()
-								END;
-								SYSTEM.PUT8(p, c); INC(p);
-								SYSTEM.PUT8(p, c); INC(p);
-								SYSTEM.PUT8(p, c); INC(p);
+			IF errors OR (pic = NIL) THEN RETURN END; (* broken IHDR must never deref NIL *)
+			bd := hdr.bitDepth; ct := hdr.colorType;
+			key := trnsKey; kG := keyGray; kR := keyR; kGn := keyG; kB := keyB;
+			pixelBytes := SELF.pixelBytes;
+			ls := GetLineSize(hdr.width);
+			NEW(prior, ls + bpp); NEW(current, ls + bpp);
+			IF hdr.interlaceMethod = 0 THEN firstPass := 0; lastPass := 0
+			ELSE firstPass := 1; lastPass := 7
+			END;
+			FOR pass := firstPass TO lastPass DO
+				IF hdr.interlaceMethod = 0 THEN
+					sRow := 0; sCol := 0; rInc := 1; cInc := 1
+				ELSE
+					sRow := StartingRow[pass-1]; sCol := StartingCol[pass-1];
+					rInc := RowIncrement[pass-1]; cInc := ColIncrement[pass-1]
+				END;
+				passRows := (hdr.height - sRow + rInc - 1) DIV rInc;
+				passCols := (hdr.width - sCol + cInc - 1) DIV cInc;
+				IF (passRows > 0) & (passCols > 0) THEN
+					ls := GetLineSize(passCols);
+					FOR i := 0 TO ls + bpp - 1 DO prior[i] := 0X END;
+					FOR i := 0 TO bpp - 1 DO current[i] := 0X END;
+					FOR y := 0 TO passRows - 1 DO
+						filter := ORD(decoder.Get());
+						decoder.Bytes(current^, bpp, ls, len);
+						IF len < SIZE(ls) THEN
+							z := bpp + SIGNED32(len);
+							FOR i := z TO bpp + ls - 1 DO current[i] := 0X END
+						END;
+					Unfilter;
+						IF ~errors THEN
+							row := sRow + y * rInc;
+							q := pic.adr + row * pic.bpr;
+							cp := bpp; bitPos := 0;
+							FOR x := 0 TO passCols - 1 DO
+								col := sCol + x * cInc;
+								ExpandPixel(q + col * pixelBytes)
 							END
-						|2:(* color type 2 rgb *)
-							IF (hdr.bitDepth # 16) THEN
-							CASE filter OF
-							0:
-								FOR x:=0 TO hdr.width-1 DO
-									color.r := CHR(ORD(current[cp])); INC(cp);
-									color.g := CHR(ORD(current[cp])); INC(cp);
-									color.b := CHR(ORD(current[cp])); INC(cp);
-									SYSTEM.PUT8(p, color.b); INC(p);
-									SYSTEM.PUT8(p, color.g); INC(p);
-									SYSTEM.PUT8(p, color.r); INC(p);
-								END;
-							|1:
-								FOR x:=0 TO hdr.width-1 DO
-									color.r := CHR(ORD(current[cp])+ORD(current[cp-bpp])); current[cp] := color.r; INC(cp);
-									color.g := CHR(ORD(current[cp])+ORD(current[cp-bpp])); current[cp] :=color.g; INC(cp);
-									color.b := CHR(ORD(current[cp])+ORD(current[cp-bpp])); current[cp] := color.b; INC(cp);
-									SYSTEM.PUT8(p, color.b); INC(p);
-									SYSTEM.PUT8(p, color.g); INC(p);
-									SYSTEM.PUT8(p, color.r); INC(p);
-								END;
-							|2:
-								FOR x:=0 TO hdr.width-1 DO
-									color.r := CHR(ORD(current[cp])+ORD(prior[cp])); current[cp] := color.r; INC(cp);
-									color.g := CHR(ORD(current[cp])+ORD(prior[cp])); current[cp] := color.g;INC(cp);
-									color.b := CHR(ORD(current[cp])+ORD(prior[cp])); current[cp] := color.b;INC(cp);
-									SYSTEM.PUT8(p, color.b); INC(p);
-									SYSTEM.PUT8(p, color.g); INC(p);
-									SYSTEM.PUT8(p, color.r); INC(p);
-								END;
-							|3:
-								FOR x:=0 TO hdr.width-1 DO
-									t1 := ORD(current[cp-bpp]); t2 := ORD(prior[cp]); color.r:=CHR(ORD(current[cp])+(t1+t2) DIV 2); current[cp] := color.r;INC(cp);
-									t1 := ORD(current[cp-bpp]); t2 := ORD(prior[cp]); color.g:=CHR(ORD(current[cp])+(t1+t2) DIV 2); current[cp] := color.g;INC(cp);
-									t1 := ORD(current[cp-bpp]); t2 := ORD(prior[cp]); color.b:=CHR(ORD(current[cp])+(t1+t2) DIV 2); current[cp] := color.b;INC(cp);
-									SYSTEM.PUT8(p, color.b); INC(p);
-									SYSTEM.PUT8(p, color.g); INC(p);
-									SYSTEM.PUT8(p, color.r); INC(p);
-								END;
-							|4:
-								FOR x:=0 TO hdr.width-1 DO
-									color.r := CHR(ORD(current[cp])+	ORD(PaethPredictor(ORD(current[cp-bpp]), ORD(prior[cp]), ORD(prior[cp-bpp])))); current[cp] := color.r;INC(cp);
-									color.g := CHR(ORD(current[cp])+ORD(PaethPredictor(ORD(current[cp-bpp]), ORD(prior[cp]), ORD(prior[cp-bpp])))); current[cp] := color.g;INC(cp);
-									color.b := CHR(ORD(current[cp])+ORD(PaethPredictor(ORD(current[cp-bpp]), ORD(prior[cp]), ORD(prior[cp-bpp])))); current[cp] := color.b;INC(cp);
-									SYSTEM.PUT8(p, color.b); INC(p);
-									SYSTEM.PUT8(p, color.g); INC(p);
-									SYSTEM.PUT8(p, color.r); INC(p);
-								END;
-							END;
-							ELSE
-								FOR x := 0 TO hdr.width-1 DO
-									color.r := GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
-									color.g := GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
-									color.b := GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
-									SYSTEM.PUT8(p, color.b); INC(p);
-									SYSTEM.PUT8(p, color.g); INC(p);
-									SYSTEM.PUT8(p, color.r); INC(p);
-							END
-							END;
-						|3: (* color type 3 *)
-								FOR x:=0 TO hdr.width -1 DO
-									CASE hdr.bitDepth OF
-										|1 : c := CHR(GetNextBit())
-										|2 : c := CHR(GetNext2Bits())
-										|4 : c := CHR(GetNext4Bits())
-										|8 : c := GetNextFilterByte()
-									END;
-									SYSTEM.PUT8(p, c); INC(p)
-								END
-						|4:(* color type 4 grayscale + alpha *)
-									FOR x:=0 TO hdr.width-1 DO
-										c := GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
-										color.a := GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
-										c := CHR(ORD32(c) * ORD(color.a) DIV 256);
-										SYSTEM.PUT8(p, c); INC(p);
-										SYSTEM.PUT8(p, c); INC(p);
-										SYSTEM.PUT8(p, c); INC(p);
-										SYSTEM.PUT8(p, color.a); INC(p)
-									END;
-						|6:(* color type 6 rgb + alpha *)
-							IF (hdr.bitDepth # 16) THEN
-							CASE filter OF
-							0:	FOR x:=0 TO hdr.width-1 DO
-									color.r := CHR(ORD(current[cp])); INC(cp);
-									color.g := CHR(ORD(current[cp])); INC(cp);
-									color.b := CHR(ORD(current[cp])); INC(cp);
-									color.a := CHR(ORD(current[cp])); INC(cp);
-									(*SYSTEM.GET(SYSTEM.ADR(current[cp]), SYSTEM.VAL(SIGNED32, color)); INC(cp,4);*)
-									IF ORD(color.a) = 255 THEN
-										SYSTEM.PUT32(p,SYSTEM.VAL(SIGNED32,color)); INC(p,4);
-									ELSE
-										SYSTEM.PUT8(p, CHR(ORD32(color.b)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD32(color.g)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD32(color.r)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, color.a); INC(p)
-									END;
-								END;
-							|1:
-								FOR x:=0 TO hdr.width-1 DO
-									color.r := CHR(ORD(current[cp])+ORD(current[cp-bpp])); current[cp] := color.r; INC(cp);
-									color.g := CHR(ORD(current[cp])+ORD(current[cp-bpp])); current[cp] :=color.g; INC(cp);
-									color.b := CHR(ORD(current[cp])+ORD(current[cp-bpp])); current[cp] := color.b; INC(cp);
-									color.a := CHR(ORD(current[cp])+ORD(current[cp-bpp])); current[cp] := color.a; INC(cp);
-									IF ORD(color.a) = 255 THEN
-										SYSTEM.PUT32(p,SYSTEM.VAL(SIGNED32,color)); INC(p,4);
-									ELSE
-										SYSTEM.PUT8(p, CHR(ORD32(color.b)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD32(color.g)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD32(color.r)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, color.a); INC(p)
-									END;
-								END;
-							|2:
-								FOR x:=0 TO hdr.width-1 DO
-									color.r := CHR(ORD(current[cp])+ORD(prior[cp])); current[cp] := color.r; INC(cp);
-									color.g := CHR(ORD(current[cp])+ORD(prior[cp])); current[cp] := color.g;INC(cp);
-									color.b := CHR(ORD(current[cp])+ORD(prior[cp])); current[cp] := color.b;INC(cp);
-									color.a := CHR(ORD(current[cp])+ORD(prior[cp])); current[cp] := color.a;INC(cp);
-									IF ORD(color.a) = 255 THEN
-										SYSTEM.PUT32(p,SYSTEM.VAL(SIGNED32,color)); INC(p,4);
-									ELSE
-										SYSTEM.PUT8(p, CHR(ORD32(color.b)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD32(color.g)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD32(color.r)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, color.a); INC(p)
-									END;
-								END;
-							|3:
-								FOR x:=0 TO hdr.width-1 DO
-									t1 := ORD(current[cp-bpp]); t2 := ORD(prior[cp]); color.r:=CHR(ORD(current[cp])+(t1+t2) DIV 2); current[cp] := color.r;INC(cp);
-									t1 := ORD(current[cp-bpp]); t2 := ORD(prior[cp]); color.g:=CHR(ORD(current[cp])+(t1+t2) DIV 2); current[cp] := color.g;INC(cp);
-									t1 := ORD(current[cp-bpp]); t2 := ORD(prior[cp]); color.b:=CHR(ORD(current[cp])+(t1+t2) DIV 2); current[cp] := color.b;INC(cp);
-									t1 := ORD(current[cp-bpp]); t2 := ORD(prior[cp]); color.a:=CHR(ORD(current[cp])+(t1+t2) DIV 2); current[cp] := color.a;INC(cp);
-									IF ORD(color.a) = 255 THEN
-										SYSTEM.PUT32(p,SYSTEM.VAL(SIGNED32,color)); INC(p,4);
-									ELSE
-										SYSTEM.PUT8(p, CHR(ORD32(color.b)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD32(color.g)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD32(color.r)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, color.a); INC(p)
-									END;
-								END;
-							|4:
-								FOR x:=0 TO hdr.width-1 DO
-									color.r := CHR(ORD(current[cp])+	ORD(PaethPredictor(ORD(current[cp-bpp]), ORD(prior[cp]), ORD(prior[cp-bpp])))); current[cp] := color.r;INC(cp);
-									color.g := CHR(ORD(current[cp])+ORD(PaethPredictor(ORD(current[cp-bpp]), ORD(prior[cp]), ORD(prior[cp-bpp])))); current[cp] := color.g;INC(cp);
-									color.b := CHR(ORD(current[cp])+ORD(PaethPredictor(ORD(current[cp-bpp]), ORD(prior[cp]), ORD(prior[cp-bpp])))); current[cp] := color.b;INC(cp);
-									color.a := CHR(ORD(current[cp])+ORD(PaethPredictor(ORD(current[cp-bpp]), ORD(prior[cp]), ORD(prior[cp-bpp])))); current[cp] := color.a;INC(cp);
-									IF ORD(color.a) = 255 THEN
-										SYSTEM.PUT32(p,SYSTEM.VAL(SIGNED32,color)); INC(p,4);
-									ELSE
-										SYSTEM.PUT8(p, CHR(ORD32(color.b)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD32(color.g)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, CHR(ORD32(color.r)*ORD(color.a) DIV 256)); INC(p);
-										SYSTEM.PUT8(p, color.a); INC(p)
-									END;
-								END;
-							END;
-							ELSE
-								FOR x:=0 TO hdr.width-1 DO
-									color.r:=GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
-									color.g:=GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
-									color.b:=GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
-									color.a:=GetNextFilterByte(); IF hdr.bitDepth = 16 THEN dummy:=GetNextFilterByte() END;
-									SYSTEM.PUT8(p, CHR(ORD32(color.b)*ORD(color.a) DIV 256)); INC(p);
-									SYSTEM.PUT8(p, CHR(ORD32(color.g)*ORD(color.a) DIV 256)); INC(p);
-									SYSTEM.PUT8(p, CHR(ORD32(color.r)*ORD(color.a) DIV 256)); INC(p);
-									SYSTEM.PUT8(p, color.a); INC(p)
-								END
-							END;
-					END;
-					bitPos := 0;
-					p := lastRowStart + pic.bpr;
-					temp := prior; prior := current; current := temp
+						END;
+						temp := prior; prior := current; current := temp
+					END
 				END
-			ELSE Error("interlace not yet supported")
 			END;
 		END Decode;
 
@@ -403,15 +285,20 @@ TYPE
 
 		PROCEDURE Error(x : ARRAY OF CHAR);
 		BEGIN
-			KernelLog.String("PNG Decoder : ");
-			KernelLog.String(x); KernelLog.Ln;
-			errors := TRUE
+			IF ~errors THEN
+				KernelLog.String("PNG Decoder : ");
+				KernelLog.String(x); KernelLog.Ln;
+				errors := TRUE
+			END
 		END Error;
 
 		PROCEDURE SkipChunk(x : ChunkHeader);
-		VAR i : SIGNED32; dummy : CHAR;
+		VAR i := SIGNED32(0);
 		BEGIN
-			FOR i := 0 TO x.length - 1 DO dummy := GetByte() END
+			WHILE ~errors & (i < x.length) DO
+				IGNORE GetByte();
+				INC(i);
+			END
 		END SkipChunk;
 
 		PROCEDURE CheckCRC;
@@ -422,50 +309,141 @@ TYPE
 			IF ccrc # t THEN Error("crc-error"); END
 		END CheckCRC;
 
+		PROCEDURE ReadIDATData(VAR x : ChunkHeader);
+		VAR tmp : POINTER TO ARRAY OF CHAR;
+			i, n, blk : SIGNED32; res : INTEGER;
+		BEGIN
+			NEW(pendingBuf, 4096);
+			NEW(tmp, 4096);
+			LOOP
+				n := x.length;
+				IF n > 0 THEN
+					WHILE n > 0 DO
+						blk := n; IF blk > 4096 THEN blk := 4096 END;
+						FOR i := 0 TO blk - 1 DO tmp[i] := GetByte() END;
+						IF errors THEN RETURN END; (* EOF inside the data *)
+						pendingBuf.Add(tmp^, 0, blk, FALSE, res);
+						DEC(n, blk)
+					END
+				END;
+				CheckCRC;
+				ReadChunkHeader(x);
+				IF errors THEN RETURN END; (* EOF instead of the next header *)
+				IF x.name # "IDAT" THEN
+					pending := x; hasPending := TRUE;
+					RETURN
+				END
+			END;
+		END ReadIDATData;
+
 		PROCEDURE ProcessChunk(x:ChunkHeader);
 		VAR i: SIGNED32;
-			idatr : Streams.Reader;
-			idatReader : IDATReader;
+			r, g, b : SIGNED32; dummy : CHAR; w : SIGNED32;
+			data : POINTER TO ARRAY OF CHAR;
+			sr : Streams.StringReader;
+			len : SIZE; cmf, flg : SIGNED32;
 		BEGIN
-			IF first & ~(x.name = "IHDR") THEN Error("IHDR chunk expected"); RETURN END;
+			IF x.length < 0 THEN Error("chunk length overflow"); RETURN END;
+			IF first & ~(x.name = "IHDR") THEN Error("IHDR chunk expected"); SkipChunk(x); RETURN END;
 			IF x.name = "IHDR" THEN
-
-				first := FALSE;
-				hdr.width := GetLongint();
-				hdr.height := GetLongint();
-				hdr.bitDepth := ORD(GetByte());
-				hdr.colorType := ORD(GetByte());
-				hdr.compressMethod := ORD(GetByte());
-				hdr.filterMethod := ORD(GetByte());
-				hdr.interlaceMethod := ORD(GetByte());
-
-				Init;
+				IF ~first THEN Error("second IHDR chunk"); SkipChunk(x)
+				ELSIF x.length # 13 THEN Error("IHDR length must be 13"); first := FALSE; SkipChunk(x)
+				ELSE
+					first := FALSE;
+					hdr.width := GetLongint();
+					hdr.height := GetLongint();
+					hdr.bitDepth := ORD(GetByte());
+					hdr.colorType := ORD(GetByte());
+					hdr.compressMethod := ORD(GetByte());
+					hdr.filterMethod := ORD(GetByte());
+					hdr.interlaceMethod := ORD(GetByte());
+					IF ~ValidHeader() THEN
+						Error("invalid IHDR (dimension / method / color type + bit depth)");
+					ELSE
+						Init;
+					END
+				END
 			ELSIF x.name = "PLTE" THEN
-				IF palette = NIL THEN NEW(palette) END;
-				FOR i := 0 TO (x.length DIV 3) - 1 DO
-					IF i < 256 THEN Raster.SetRGB(palette.col[i], ORD32(GetByte()), ORD32(GetByte()), ORD32(GetByte())) END;
+				IF decoded THEN
+					Error("PLTE after IDAT"); SkipChunk(x)
+				ELSIF gotPLTE THEN
+					Error("multiple PLTE chunks"); SkipChunk(x)
+				ELSIF x.length MOD 3 # 0 THEN
+					Error("invalid PLTE length"); SkipChunk(x)
+				ELSE
+					IF palette = NIL THEN NEW(palette) END;
+					gotPLTE := TRUE;
+					i := 0;
+					WHILE ~errors & (i < x.length DIV 3) DO
+						dummy := GetByte(); r := ORD32(dummy);
+						dummy := GetByte(); g := ORD32(dummy);
+						dummy := GetByte(); b := ORD32(dummy);
+						IF i < 256 THEN Raster.SetRGB(palette.col[i], r, g, b) END;
+						INC(i)
+					END
 				END
 			ELSIF x.name = "IDAT" THEN
-				NEW(idatReader, x.length, in, idatr);
-				idatr.SkipBytes(2); (* should handle zlib *)
-				NEW(decoder, idatr);
-				Decode;
-
-				isIDAT:= TRUE;
+				IF decoded THEN
+					Error("IDAT chunks must be consecutive"); SkipChunk(x)
+				ELSIF (pic = NIL) OR errors THEN
+					SkipChunk(x)   (* defensive: a broken IHDR never reaches Decode (NIL trap) *)
+				ELSIF (hdr.colorType = 3) & ~gotPLTE THEN
+					Error("color type 3 without PLTE"); SkipChunk(x)
+				ELSE
+					ReadIDATData(x);
+					IF ~errors THEN
+						len := pendingBuf.GetLength();
+						IF len < 2 THEN
+							Error("truncated zlib stream")
+						ELSE
+							data := pendingBuf.GetString();
+							NEW(sr, len); sr.SetRaw(data^, 0, len);   (* exact length - NOT Buffer.GetReader (capacity!) *)
+							cmf := ORD(sr.Get()); flg := ORD(sr.Get());
+							IF (cmf DIV 16 > 7) OR (cmf MOD 16 # 8) OR ((ASH(cmf, 8) + flg) MOD 31 # 0) OR (ASH(flg, -5) MOD 2 # 0) THEN
+								Error("invalid zlib header")   (* CM must be deflate, window <= 32K, FCHECK, no preset dictionary *)
+							ELSE
+								NEW(decoder, sr);
+								Decode;
+								decoded := TRUE
+							END
+						END
+					END;
+					RETURN   (* this branch consumed its own data and CRCs *)
+				END
 			ELSIF x.name = "gAMA" THEN SkipChunk(x)
 			ELSIF x.name = "sBIT" THEN SkipChunk(x)
 			ELSIF x.name = "cHRM" THEN SkipChunk(x)
 			ELSIF x.name = "tRNS" THEN
-				IF Trace THEN KernelLog.String("Alpha-Palette!!") END;
-				IF palette # NIL THEN
-				FOR i := 0 TO (x.length)-1 DO
-					palette.col[i][3] := GetByte();
-						palette.col[i][0] := CHR(ORD32(palette.col[i][0]) * ORD(palette.col[i][3]) DIV 256);
-						palette.col[i][1] := CHR(ORD32(palette.col[i][1]) * ORD(palette.col[i][3]) DIV 256);
-						palette.col[i][2] := CHR(ORD32(palette.col[i][2]) * ORD(palette.col[i][3]) DIV 256);
-				END;
-				ELSE SkipChunk(x)
-				END;
+				IF hdr.colorType = 3 THEN
+					IF palette # NIL THEN
+						i := 0;
+						WHILE ~errors & (i < x.length) DO
+							dummy := GetByte();
+							IF i < 256 THEN
+								palette.col[i][3] := dummy;
+								palette.col[i][0] := CHR((ORD32(palette.col[i][0]) * ORD32(dummy) + 127) DIV 255);
+								palette.col[i][1] := CHR((ORD32(palette.col[i][1]) * ORD32(dummy) + 127) DIV 255);
+								palette.col[i][2] := CHR((ORD32(palette.col[i][2]) * ORD32(dummy) + 127) DIV 255)
+							END;
+							INC(i)
+						END
+					ELSE
+						Error("tRNS without PLTE"); SkipChunk(x)
+					END
+				ELSIF ~decoded & (hdr.colorType = 0) & (x.length = 2) THEN
+					w := ASH(ORD(GetByte()), 8) + ORD(GetByte());
+					IF hdr.bitDepth = 16 THEN keyGray := ASH(w, -8) ELSE keyGray := w END;
+					ApplyKeyColor()
+				ELSIF ~decoded & (hdr.colorType = 2) & (x.length = 6) THEN
+					w := ASH(ORD(GetByte()), 8) + ORD(GetByte());
+					IF hdr.bitDepth = 16 THEN keyR := ASH(w, -8) ELSE keyR := w END;
+					w := ASH(ORD(GetByte()), 8) + ORD(GetByte());
+					IF hdr.bitDepth = 16 THEN keyG := ASH(w, -8) ELSE keyG := w END;
+					w := ASH(ORD(GetByte()), 8) + ORD(GetByte());
+					IF hdr.bitDepth = 16 THEN keyB := ASH(w, -8) ELSE keyB := w END;
+					ApplyKeyColor()
+				ELSE SkipChunk(x)   (* key chunk of wrong length / colour type / after IDAT: ignore *)
+				END
 			ELSIF x.name = "bKGD" THEN SkipChunk(x)
 			ELSIF x.name = "hIST" THEN SkipChunk(x)
 			ELSIF x.name = "tEXt" THEN SkipChunk(x)
@@ -473,24 +451,31 @@ TYPE
 			ELSIF x.name = "pHYs" THEN SkipChunk(x)
 			ELSIF x.name = "oFFs" THEN SkipChunk(x)
 			ELSIF x.name = "tIME" THEN SkipChunk(x)
-			ELSIF x.name = "IEND" THEN last := TRUE; SkipChunk(x)
-			ELSE SkipChunk(x) END;
-			IF ~isIDAT  THEN CheckCRC ELSE i := in.Net32() END (* should CRC this, too *)
+			ELSIF x.name = "IEND" THEN
+				IF x.length # 0 THEN TRACE("IEND length must be 0") END;
+				last := TRUE; SkipChunk(x)
+			ELSE
+				IF (x.name[0] >= "A") & (x.name[0] <= "Z") THEN Error("unknown critical chunk")	END;
+				SkipChunk(x)
+			END;
+			CheckCRC   (* every chunk reaching the tail: the IDAT branch verifies its own CRCs and RETURNs early *)
 		END ProcessChunk;
 
 		PROCEDURE GetByte(): CHAR;
 		VAR result : CHAR;
 		BEGIN
 			in.Char(result);
-			crc.Char(result);
+			IF in.res # Streams.Ok THEN Error("unexpected end of stream")   (* Char returns 0X at EOF *)
+			ELSE crc.Char(result)
+			END;
 			RETURN result
 		END GetByte;
 
 		PROCEDURE GetLongint():SIGNED32;
 		VAR result:SIGNED32;
 		BEGIN
-			result := ASH(ORD32(GetByte()), 24);
-			INC(result, ASH(ORD32(GetByte()), 16));
+			result := ASH(ORD(GetByte()), 24);
+			INC(result, ASH(ORD(GetByte()), 16));
 			INC(result, ASH(ORD(GetByte()), 8));
 			INC(result, ORD(GetByte()));
 			RETURN result
@@ -500,20 +485,27 @@ TYPE
 		VAR ch : ChunkHeader;
 			i : SIGNED32;
 			isPNG : BOOLEAN;
+			m : CHAR;
 		BEGIN
 			res := -1;
 			IF in = NIL THEN Error("Input Stream is NIL"); RETURN END;
 			NEW(crc);
 			SELF.in := in;
-			errors := FALSE; first := TRUE;
+
+			errors := FALSE; first := TRUE; last := FALSE; decoded := FALSE; hasPending := FALSE;
+			pic := NIL; palette := NIL; decoder := NIL; pendingBuf := NIL;
+			pending.name[0] := CHR(0); pending.length := 0;
+			pixelBytes := 0; trnsKey := FALSE; gotPLTE := FALSE;
+			keyGray := -1; keyR := -1; keyG := -1; keyB := -1;
 			isPNG := TRUE;
 			FOR i := 0 TO 7 DO
-				IF GetByte() # MagicID[i] THEN isPNG := FALSE END
+				in.Char(m);   (* the signature is not part of any chunk CRC *)
+				IF m # MagicID[i] THEN isPNG := FALSE END
 			END;
 			IF ~isPNG THEN Error("Not a PNG stream")
 			ELSE
 				ReadChunkHeader(ch);
-				ProcessChunk(ch);
+				IF ~errors THEN ProcessChunk(ch) END;
 				IF ~errors THEN res := 0 END
 			END
 		END Open;
@@ -529,21 +521,38 @@ TYPE
 		PROCEDURE GetNativeImage*(VAR img : Raster.Image);
 		VAR ch : ChunkHeader;
 		BEGIN
-			IF ~errors THEN
+			IF errors THEN img := NIL
+			ELSIF last THEN
+				IF ~decoded THEN
+					Error("no IDAT chunk"); img := NIL
+				ELSE
+					img := pic
+				END;
+			ELSE
 				REPEAT
-					ReadChunkHeader(ch);
-					ProcessChunk(ch)
-				UNTIL isIDAT OR last OR errors;
-			END;
-			img := pic
+					IF hasPending THEN ch := pending; hasPending := FALSE
+					ELSE ReadChunkHeader(ch)
+					END;
+					IF ~errors THEN ProcessChunk(ch) END
+				UNTIL last OR errors;
+				IF ~errors THEN
+					IF ~decoded THEN Error("no IDAT chunk"); img := NIL
+					ELSE img := pic
+					END
+				ELSE img := NIL
+				END
+			END
 		END GetNativeImage;
 
 		PROCEDURE Render*(img : Raster.Image);
-		VAR canvas : WMGraphics.BufferCanvas;
+		VAR canvas : WMGraphics.BufferCanvas; p := pic;
 		BEGIN
-			IF ~last & ~errors THEN GetNativeImage(pic) END;
+			IF ~decoded & ~last & ~errors THEN GetNativeImage(p) END;
+			IF ~decoded THEN p := NIL END;
+			IF (p # NIL) & (img # NIL) THEN
 			NEW(canvas, img);
-			canvas.DrawImage(0, 0, pic, WMGraphics.ModeCopy);
+			canvas.DrawImage(0, 0, p, WMGraphics.ModeCopy)
+			END
 		END Render;
 
 	END PNGDecoder;
@@ -551,7 +560,7 @@ TYPE
 VAR MagicID : ARRAY 8 OF CHAR;
 
 	PROCEDURE PaethPredictor(a, b, c : SIGNED32) : CHAR;
-	VAR p, pa, pb, pc:SIGNED32;
+	VAR pa, pb, pc:SIGNED32;
 	BEGIN
 		(*
 		p := a + b - c; pa := ABS(p - a); pb := ABS(p - b); pc := ABS(p - c);
@@ -587,7 +596,6 @@ BEGIN
 	ColIncrement[0]:=8; ColIncrement[1]:=8; ColIncrement[2]:=4; ColIncrement[3]:=4;
 	ColIncrement[4]:=2; ColIncrement[5]:=2; ColIncrement[6]:=1
 END PNGDecoder.
-
 
 System.Free PNGDecoder ~
 y.png ~
