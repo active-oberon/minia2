@@ -530,7 +530,7 @@ BEGIN
 	RETURN arc
 END OpenArchive;
 
-PROCEDURE OpenArchiveFile(f: Files.File; VAR res: INTEGER): Archive;
+PROCEDURE OpenArchiveFile*(f: Files.File; VAR res: INTEGER): Archive;
 VAR
 	arc: Archive;
 	ent: Entry;
