@@ -72,7 +72,7 @@ CONST
 	base = 65521;	(* largest prim smaller than 65536 *)
 	nmax = 5552;	(* largest n such that 255n(n + 1) / 2 + (n + 1)(base - 1) <= 2^32 - 1 *)
 VAR
-	s1, s2: SIGNED32; k, offset0, len0: SIZE;
+	s1, s2: UNSIGNED32; k, offset0, len0: SIZE;
 BEGIN
 	offset0 := offset; len0 := len;
 	IF len < 0 THEN
@@ -84,7 +84,7 @@ BEGIN
 			IF len < nmax THEN k := len ELSE k := nmax END;
 			DEC(len, k);
 			REPEAT
-				INC(s1, LONG(ORD(buf[offset])));
+				INC(s1, ORD(buf[offset]));
 				INC(s2, s1);
 				INC(offset);
 				DEC(k)
@@ -92,7 +92,7 @@ BEGIN
 			s1 := s1 MOD base;
 			s2 := s2 MOD base
 		END;
-		RETURN LSH(s2, 16) + s1
+		RETURN SIGNED32(LSH(s2, 16) + s1);
 	END
 END Adler32;
 
