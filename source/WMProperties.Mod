@@ -2046,7 +2046,7 @@ TYPE
 		END New;
 
 		PROCEDURE FromStream*(r : Streams.Reader);
-		VAR font : WMGraphics.Font; name, temp : ARRAY 32 OF CHAR; size : SIGNED32; style : SET;
+		VAR font : WMGraphics.Font; name : ARRAY 256 OF CHAR; temp : ARRAY 32 OF CHAR; size : SIGNED32; style : SET;
 		BEGIN
 			AcquireWrite;
 			NotDefault;
@@ -2203,7 +2203,7 @@ TYPE
 		END GetSyle;
 
 		PROCEDURE FromXML*(xml : XML.Element);
-		VAR s : String; name : ARRAY 32 OF CHAR; size : SIGNED32; style : SET;
+		VAR s : String; name : ARRAY 256 OF CHAR; size : SIGNED32; style : SET;
 		BEGIN
 			s := xml.GetAttributeValue("name");
 			IF (s # NIL) THEN COPY(s^, name); ELSE name := ""; END;
