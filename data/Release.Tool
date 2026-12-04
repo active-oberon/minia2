@@ -898,7 +898,7 @@ PACKAGE ApplicationsMini ARCHIVE "ApplicationsMini.zip" SOURCE "ApplicationsMini
 	BIT.Mod
 
 	# Image codecs
-	PNGDecoder.Mod BMPCodec.Mod GIFCodec.Mod PictCodec.Mod
+	PNGDecoder.Mod PNGEncoder.Mod BMPCodec.Mod GIFCodec.Mod PictCodec.Mod
 	JPEGDecoder.Mod JPEGEncoder.Mod
 
 

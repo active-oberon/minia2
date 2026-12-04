@@ -206,7 +206,8 @@ To update: Configuration.Init ~
 				<Setting name="KOI8-R" value="CyrillicUtilities.KOI8REncoderFactory"/>
 				<Setting name="KOI8-U" value="CyrillicUtilities.KOI8UEncoderFactory"/>
 				<Setting name="Oberon" value="TextUtilities.OberonEncoderFactory"/>
-				<Setting name="ODT" value="OpenDocument.TextEncoderFactory"/>
+				<Setting name="ODT" value="OpenDocumentCodecs.TextEncoderFactory"/>
+				<Setting name="FODT" value="OpenDocumentCodecs.FlatTextEncoderFactory"/>
 				<Setting name="UTF-8" value="TextUtilities.UTF8EncoderFactory"/>
 				<Setting name="UTF-16BE" value="TextUtilities.UTF16BEEncoderFactory"/>
 				<Setting name="UTF-16LE" value="TextUtilities.UTF16LEEncoderFactory"/>
@@ -215,8 +216,10 @@ To update: Configuration.Init ~
 			</Section>
 			<Section name="Image">
 				<Setting name="BMP" value="BMPCodec.EncoderFactory"/>
+				<Setting name="JPEG" value="JPEGEncoder.Factory"/>
 				<Setting name="GIF" value="GIFCodec.ImageEncoderFactory"/>
 				<Setting name="PICT" value="PictCodec.EncoderFactory"/>
+				<Setting name="PNG" value="PNGEncoder.Factory"/>
 			</Section>
 			<Section name="Video"/>
 			<Section name="Audio">
@@ -237,7 +240,8 @@ To update: Configuration.Init ~
 				<Setting name="KOI8-R" value="CyrillicUtilities.KOI8RDecoderFactory"/>
 				<Setting name="KOI8-U" value="CyrillicUtilities.KOI8UDecoderFactory"/>
 				<Setting name="Oberon" value="TextUtilities.OberonDecoderFactory"/>
-				<Setting name="ODT" value="OpenDocument.TextDecoderFactory"/>
+				<Setting name="ODT" value="OpenDocumentCodecs.TextDecoderFactory"/>
+				<Setting name="FODT" value="OpenDocumentCodecs.TextDecoderFactory"/>
 				<Setting name="UTF-8" value="TextUtilities.UTF8DecoderFactory"/>
 				<Setting name="UTF-16BE" value="TextUtilities.UTF16BEDecoderFactory"/>
 				<Setting name="UTF-16LE" value="TextUtilities.UTF16LEDecoderFactory"/>
