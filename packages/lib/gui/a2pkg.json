@@ -35,6 +35,7 @@
     "OpenTypeInt",
     "OpenTypeScan",
     "PNGDecoder",
+    "PNGEncoder",
     "Raster",
     "RasterPixelFormats",
     "Repositories",
