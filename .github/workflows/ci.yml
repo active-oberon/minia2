@@ -25,7 +25,7 @@ jobs:
         # encoder is checked against.
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-user libc6-arm64-cross llvm
+          sudo apt-get install -y --no-install-recommends qemu-user qemu-user-binfmt libc6-arm64-cross llvm
       - name: Install the 32-bit C libraries the i386 and armhf SDKs run against
         # Same rule as the line above: without these the two 32-bit bundle checks skip, and a skip
         # reads exactly like a pass -- which is how a bundle that builds and cannot compile a line
